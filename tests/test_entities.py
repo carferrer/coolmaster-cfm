@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from homeassistant.components.climate import ClimateEntity, HVACMode
+from homeassistant.components.climate import HVACMode
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -135,7 +135,7 @@ def test_demand_uses_public_property_and_can_be_unknown(coordinator, raw, expect
 def test_existing_entity_and_device_identifiers(coordinator):
     climate = CoolmasterClimate(coordinator, "L1.001", [HVACMode.OFF, HVACMode.COOL])
     assert climate.unique_id == "L1.001"
-    assert climate.device_info["identifiers"] == {("coolmaster", "L1.001")}
+    assert climate.device_info.identifiers == {("coolmaster", "L1.001")}
     assert (
         CoolmasterCleanFilter(coordinator, "L1.001").unique_id == "L1.001-clean_filter"
     )
@@ -166,6 +166,7 @@ def test_existing_entity_and_device_identifiers(coordinator):
 async def test_native_temperatures_and_ha_display_conversion(
     coordinator,
     tmp_path,
+    caplog,
     raw,
     native_unit,
     native_current,
@@ -187,15 +188,16 @@ async def test_native_temperatures_and_ha_display_conversion(
         assert entity.state == "cool"
         assert entity.state_attributes["current_temperature"] == display_current
         assert entity.state_attributes["temperature"] == display_target
-        if hasattr(ClimateEntity, "native_temperature_unit"):
-            assert (
-                entity.capability_attributes["temperature_unit"]
-                == units.temperature_unit
-            )
-        else:
-            assert entity.temperature_unit == native_unit
-            assert entity.current_temperature == native_current
-            assert entity.target_temperature == native_target
+        # HA 2026.11 exposes the unit in state attributes; 2026.12 moves it
+        # to capability attributes. Both are published on the entity state.
+        attributes = entity.capability_attributes | entity.state_attributes
+        assert attributes["temperature_unit"] == units.temperature_unit
+        assert not [
+            record.message
+            for record in caplog.records
+            if "deprecated" in record.message.lower()
+            and "coolmaster" in record.message.lower()
+        ]
     finally:
         await hass.async_stop()
 

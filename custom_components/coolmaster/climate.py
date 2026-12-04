@@ -122,13 +122,6 @@ class CoolmasterClimate(CoolmasterEntity, ClimateEntity):
         """Return the temperature we are trying to reach."""
         return self._unit.thermostat
 
-    # HA before 2026.11 reads the legacy names. Do not define them on newer
-    # versions, where providing them triggers deprecation warnings.
-    if not hasattr(ClimateEntity, "native_temperature_unit"):
-        temperature_unit = native_temperature_unit
-        current_temperature = native_current_temperature
-        target_temperature = native_target_temperature
-
     @property
     @override
     def hvac_mode(self) -> HVACMode:
