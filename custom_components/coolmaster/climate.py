@@ -103,7 +103,7 @@ class CoolmasterClimate(CoolmasterEntity, ClimateEntity):
 
     @property
     @override
-    def temperature_unit(self) -> str:
+    def native_temperature_unit(self) -> str:
         """Return the unit of measurement."""
         if self._unit.temperature_unit == "celsius":
             return UnitOfTemperature.CELSIUS
@@ -112,15 +112,22 @@ class CoolmasterClimate(CoolmasterEntity, ClimateEntity):
 
     @property
     @override
-    def current_temperature(self) -> float:
+    def native_current_temperature(self) -> float:
         """Return the current temperature."""
         return self._unit.temperature
 
     @property
     @override
-    def target_temperature(self) -> float:
+    def native_target_temperature(self) -> float:
         """Return the temperature we are trying to reach."""
         return self._unit.thermostat
+
+    # HA before 2026.11 reads the legacy names. Do not define them on newer
+    # versions, where providing them triggers deprecation warnings.
+    if not hasattr(ClimateEntity, "native_temperature_unit"):
+        temperature_unit = native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     @override

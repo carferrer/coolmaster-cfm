@@ -14,6 +14,8 @@ Adaptaciones locales:
 - Lecturas vacías como ausencia de unidades; validación de información y temperaturas.
 - Coma decimal también en la consigna y conservación de identificadores largos.
 - Saludos serie compatibles con Python 3.12 y posteriores.
+- Traducción de velocidades `low/med/high/auto` a `l/m/h/a` al enviar `fspeed`,
+  según el manual ASCII de CoolAutomation, conservando los nombres públicos.
 
 Los archivos Python son la copia revisada de la propuesta local `0.2.6.post1`
 de la biblioteca CFM. Esta propuesta no se ha publicado en PyPI ni en GitHub.
