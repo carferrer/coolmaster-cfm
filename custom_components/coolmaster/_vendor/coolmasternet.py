@@ -3,6 +3,8 @@ import re
 
 _MODES = ["auto", "cool", "dry", "fan", "heat"]
 
+_FAN_SPEED_TO_CHAR = {"low": "l", "med": "m", "high": "h", "auto": "a"}
+
 _SWING_CHAR_TO_NAME = {
     "a": "auto",
     "h": "horizontal",
@@ -332,7 +334,8 @@ class CoolMasterNetUnit:
 
     async def set_fan_speed(self, value):
         """Set the fan speed."""
-        await self._make_unit_request(f"fspeed UID {value}")
+        wire_value = _FAN_SPEED_TO_CHAR.get(value, value)
+        await self._make_unit_request(f"fspeed UID {wire_value}")
         return await self.refresh()
 
     async def set_mode(self, value):

@@ -1,11 +1,16 @@
 """Test custom entities against real Home Assistant entity classes."""
 
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from homeassistant.components.climate import HVACMode
+from homeassistant.components.climate import ClimateEntity, HVACMode
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 
 from custom_components.coolmaster._vendor import (
     CoolMasterNet,
@@ -137,6 +142,64 @@ def test_existing_entity_and_device_identifiers(coordinator):
     assert ErrorSensor(coordinator, "L1.001").unique_id == "L1.001-error_code"
 
 
+@pytest.mark.parametrize(
+    "raw,native_unit,native_current,native_target",
+    [
+        (
+            "L1.001 ON 20.0C 25.0C Med Cool OK - 1",
+            UnitOfTemperature.CELSIUS,
+            25.0,
+            20.0,
+        ),
+        (
+            "L1.001 ON 68.0F 77.0F Med Cool OK - 1",
+            UnitOfTemperature.FAHRENHEIT,
+            77.0,
+            68.0,
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "units,display_current,display_target",
+    [(METRIC_SYSTEM, 25.0, 20.0), (US_CUSTOMARY_SYSTEM, 77.0, 68.0)],
+)
+async def test_native_temperatures_and_ha_display_conversion(
+    coordinator,
+    tmp_path,
+    raw,
+    native_unit,
+    native_current,
+    native_target,
+    units,
+    display_current,
+    display_target,
+):
+    """Exercise HA's native API and display conversion with both bridge units."""
+    hass = HomeAssistant(str(tmp_path))
+    hass.config.units = units
+    coordinator.data["L1.001"] = make_unit(raw)
+    entity = CoolmasterClimate(coordinator, "L1.001", [HVACMode.COOL])
+    entity.hass = hass
+    try:
+        assert entity.native_temperature_unit == native_unit
+        assert entity.native_current_temperature == native_current
+        assert entity.native_target_temperature == native_target
+        assert entity.state == "cool"
+        assert entity.state_attributes["current_temperature"] == display_current
+        assert entity.state_attributes["temperature"] == display_target
+        if hasattr(ClimateEntity, "native_temperature_unit"):
+            assert (
+                entity.capability_attributes["temperature_unit"]
+                == units.temperature_unit
+            )
+        else:
+            assert entity.temperature_unit == native_unit
+            assert entity.current_temperature == native_current
+            assert entity.target_temperature == native_target
+    finally:
+        await hass.async_stop()
+
+
 def test_daikin_fan_modes_only_show_low_and_high(coordinator):
     entity = CoolmasterClimate(coordinator, "L1.001", [HVACMode.COOL], ["low", "high"])
     assert entity.fan_modes == ["low", "high"]
@@ -159,14 +222,37 @@ async def test_fan_mode_choice_is_applied_to_every_unit(coordinator, stored, exp
     assert all(entity.fan_modes == expected for entity in entities)
 
 
-async def test_medium_fan_mode_maps_to_wire_protocol(coordinator):
+@pytest.mark.parametrize(
+    "fan_mode,wire_value",
+    [("low", "l"), ("med", "m"), ("high", "h"), ("auto", "a")],
+)
+async def test_fan_mode_maps_to_documented_wire_protocol(
+    coordinator, fan_mode, wire_value
+):
     entity = CoolmasterClimate(coordinator, "L1.001", [HVACMode.COOL])
     entity.async_write_ha_state = MagicMock()
     unit = coordinator.data["L1.001"]
     unit.refresh = AsyncMock(return_value=unit)
     assert entity.fan_mode == "med"
-    await entity.async_handle_set_fan_mode_service("med")
-    unit._bridge._make_request.assert_awaited_once_with("fspeed L1.001 med")
+    assert entity.fan_modes == ["low", "med", "high", "auto"]
+    await entity.async_handle_set_fan_mode_service(fan_mode)
+    unit._bridge._make_request.assert_awaited_once_with(f"fspeed L1.001 {wire_value}")
+
+
+def test_climate_import_does_not_log_deprecated_temperature_api():
+    """HA logs legacy property warnings at class creation, before test collection."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import logging; logging.basicConfig(level=logging.WARNING); "
+            "import custom_components.coolmaster.climate",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "provides the deprecated" not in result.stderr
 
 
 def test_disappearing_unit_becomes_unavailable_and_recovers(coordinator):
