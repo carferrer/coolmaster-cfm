@@ -5,7 +5,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.components.climate import HVACMode
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 
 from custom_components.coolmaster._vendor import (
     CoolMasterNet,
@@ -135,6 +138,58 @@ def test_existing_entity_and_device_identifiers(coordinator):
         CoolmasterCleanFilter(coordinator, "L1.001").unique_id == "L1.001-clean_filter"
     )
     assert ErrorSensor(coordinator, "L1.001").unique_id == "L1.001-error_code"
+
+
+@pytest.mark.parametrize(
+    "raw,native_unit,native_current,native_target",
+    [
+        (
+            "L1.001 ON 20.0C 25.0C Med Cool OK - 1",
+            UnitOfTemperature.CELSIUS,
+            25.0,
+            20.0,
+        ),
+        (
+            "L1.001 ON 68.0F 77.0F Med Cool OK - 1",
+            UnitOfTemperature.FAHRENHEIT,
+            77.0,
+            68.0,
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "units,display_current,display_target",
+    [(METRIC_SYSTEM, 25.0, 20.0), (US_CUSTOMARY_SYSTEM, 77.0, 68.0)],
+)
+async def test_native_temperatures_and_ha_display_conversion(
+    coordinator,
+    tmp_path,
+    raw,
+    native_unit,
+    native_current,
+    native_target,
+    units,
+    display_current,
+    display_target,
+):
+    """Exercise HA's native API and display conversion with both bridge units."""
+    hass = HomeAssistant(str(tmp_path))
+    hass.config.units = units
+    coordinator.data["L1.001"] = make_unit(raw)
+    entity = CoolmasterClimate(coordinator, "L1.001", [HVACMode.COOL])
+    entity.hass = hass
+    try:
+        assert entity.native_temperature_unit == native_unit
+        assert entity.native_current_temperature == native_current
+        assert entity.native_target_temperature == native_target
+        assert entity.state == "cool"
+        assert entity.state_attributes["current_temperature"] == display_current
+        assert entity.state_attributes["temperature"] == display_target
+        assert (
+            entity.capability_attributes["temperature_unit"] == units.temperature_unit
+        )
+    finally:
+        await hass.async_stop()
 
 
 def test_daikin_fan_modes_only_show_low_and_high(coordinator):
